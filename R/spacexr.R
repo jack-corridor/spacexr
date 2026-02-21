@@ -100,8 +100,11 @@ run.RCTD <- function(RCTD, doublet_mode = "doublet") {
    if(!(doublet_mode %in% c('doublet','multi','full')))
       stop(paste0("run.RCTD: doublet_mode=",doublet_mode, " is not a valid choice. Please set doublet_mode=doublet, multi, or full."))
    RCTD@config$RCTDmode <- doublet_mode
+   message("run.RCTD: step 1/3 - fitBulk")
    RCTD <- fitBulk(RCTD)
+   message("run.RCTD: step 2/3 - choose_sigma_c")
    RCTD <- choose_sigma_c(RCTD)
+   message("run.RCTD: step 3/3 - fitPixels")
    RCTD <- fitPixels(RCTD, doublet_mode = doublet_mode)
 }
 
