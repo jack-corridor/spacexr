@@ -63,19 +63,16 @@ process_data <- function(puck, gene_list, cell_type_info, proportions = NULL, tr
 process_beads_batch <- function(cell_type_info, gene_list, puck, class_df = NULL, constrain = T,
                                 MAX_CORES = 8, MIN.CHANGE = 0.001, CONFIDENCE_THRESHOLD = 10, DOUBLET_THRESHOLD = 25) {
   beads = t(as.matrix(puck@counts[gene_list,]))
-  #out_file = "logs/process_beads_log.txt"
-  #if (file.exists(out_file))
-  #  file.remove(out_file)
+  n_beads <- dim(beads)[1]
   if(MAX_CORES > 1) {
-    numCores = parallel::detectCores();
-    if(parallel::detectCores() > MAX_CORES)
+    numCores = parallel::detectCores()
+    if(is.na(numCores)) numCores <- MAX_CORES
+    if(numCores > MAX_CORES)
       numCores <- MAX_CORES
     cl <- parallel::makeCluster(numCores,setup_strategy = "sequential",outfile="")
     doParallel::registerDoParallel(cl)
     environ = c('decompose_full','decompose_sparse','solveIRWLS.weights','solveOLS','solveWLS','Q_mat','X_vals','K_val', 'SQ_mat')
-    results <- foreach::foreach(i = 1:(dim(beads)[1]), .export = environ) %dopar% { #.packages = c("quadprog"),
-      #if(i %% 100 == 0)
-      #  cat(paste0("Finished sample: ",i,"\n"), file=out_file, append=TRUE)
+    results <- foreach::foreach(i = 1:n_beads, .export = environ) %dopar% { #.packages = c("quadprog"),
       assign("Q_mat",Q_mat, envir = globalenv()); assign("X_vals",X_vals, envir = globalenv())
       assign("K_val",K_val, envir = globalenv()); assign("SQ_mat",SQ_mat, envir = globalenv());
       result = process_bead_doublet(cell_type_info, gene_list, puck@nUMI[i], beads[i,],
@@ -87,7 +84,9 @@ process_beads_batch <- function(cell_type_info, gene_list, puck, class_df = NULL
   } else {
     #not parallel
     results <- list()
-    for(i in 1:(dim(beads)[1])) {
+    for(i in 1:n_beads) {
+      if(i %% 100 == 0)
+        message(paste0("process_beads_batch: finished ", i, "/", n_beads))
       results[[i]] <- process_bead_doublet(cell_type_info, gene_list, puck@nUMI[i], beads[i,],
                                            class_df = class_df, constrain = constrain, MIN.CHANGE = MIN.CHANGE,
                                            CONFIDENCE_THRESHOLD = CONFIDENCE_THRESHOLD, DOUBLET_THRESHOLD = DOUBLET_THRESHOLD)
@@ -99,16 +98,16 @@ process_beads_batch <- function(cell_type_info, gene_list, puck, class_df = NULL
 process_beads_multi <- function(cell_type_info, gene_list, puck, class_df = NULL, constrain = T,
                                 MAX_CORES = 8, MIN.CHANGE = 0.001, MAX.TYPES = 4, CONFIDENCE_THRESHOLD = 10, DOUBLET_THRESHOLD = 25) {
   beads = t(as.matrix(puck@counts[gene_list,]))
+  n_beads <- dim(beads)[1]
   if(MAX_CORES > 1) {
-    numCores = parallel::detectCores();
-    if(parallel::detectCores() > MAX_CORES)
+    numCores = parallel::detectCores()
+    if(is.na(numCores)) numCores <- MAX_CORES
+    if(numCores > MAX_CORES)
       numCores <- MAX_CORES
     cl <- parallel::makeCluster(numCores,setup_strategy = "sequential",outfile="")
     doParallel::registerDoParallel(cl)
     environ = c('decompose_full','decompose_sparse','solveIRWLS.weights','solveOLS','solveWLS','Q_mat','X_vals','K_val', 'SQ_mat')
-    results <- foreach::foreach(i = 1:(dim(beads)[1]), .export = environ) %dopar% { #.packages = c("quadprog"),
-      #if(i %% 100 == 0)
-      #  cat(paste0("Finished sample: ",i,"\n"), file=out_file, append=TRUE)
+    results <- foreach::foreach(i = 1:n_beads, .export = environ) %dopar% { #.packages = c("quadprog"),
       assign("Q_mat",Q_mat, envir = globalenv()); assign("X_vals",X_vals, envir = globalenv())
       assign("K_val",K_val, envir = globalenv()); assign("SQ_mat",SQ_mat, envir = globalenv());
       result = process_bead_multi(cell_type_info, gene_list, puck@nUMI[i], beads[i,],
@@ -120,7 +119,9 @@ process_beads_multi <- function(cell_type_info, gene_list, puck, class_df = NULL
   } else {
     #not parallel
     results <- list()
-    for(i in 1:(dim(beads)[1])) {
+    for(i in 1:n_beads) {
+      if(i %% 100 == 0)
+        message(paste0("process_beads_multi: finished ", i, "/", n_beads))
       results[[i]] <- process_bead_multi(cell_type_info, gene_list, puck@nUMI[i],
                                          beads[i,], class_df = class_df,
                                          constrain = constrain, MIN.CHANGE = MIN.CHANGE, MAX.TYPES = MAX.TYPES,
@@ -145,6 +146,7 @@ fitPixels <- function(RCTD, doublet_mode = "doublet") {
   RCTD@config$RCTDmode <- doublet_mode
   set_likelihood_vars(RCTD@internal_vars$Q_mat, RCTD@internal_vars$X_vals)
   cell_type_info <- RCTD@cell_type_info$renorm
+  message(paste0("fitPixels: running RCTD in '", doublet_mode, "' mode on ", ncol(RCTD@spatialRNA@counts), " pixels with ", RCTD@config$max_cores, " core(s)"))
   if(doublet_mode == "doublet") {
     results = process_beads_batch(cell_type_info, RCTD@internal_vars$gene_list_reg, RCTD@spatialRNA, class_df = RCTD@internal_vars$class_df,
                                   constrain = F, MAX_CORES = RCTD@config$max_cores, MIN.CHANGE = RCTD@config$MIN_CHANGE_REG,
@@ -172,21 +174,17 @@ fitPixels <- function(RCTD, doublet_mode = "doublet") {
 }
 
 decompose_batch <- function(nUMI, cell_type_means, beads, gene_list, constrain = T, OLS = F, max_cores = 8, MIN.CHANGE = 0.001) {
-  #out_file = "logs/decompose_batch_log.txt"
-  #if (file.exists(out_file))
-  #  file.remove(out_file)
+  n_beads <- dim(beads)[1]
   if(max_cores > 1) {
     numCores = parallel::detectCores()
-    if(parallel::detectCores() > max_cores)
+    if(is.na(numCores)) numCores <- max_cores
+    if(numCores > max_cores)
       numCores <- max_cores
     cl <- parallel::makeCluster(numCores,setup_strategy = "sequential",outfile="")
     doParallel::registerDoParallel(cl)
     environ = c('decompose_full','solveIRWLS.weights',
                 'solveOLS','solveWLS', 'Q_mat', 'K_val','X_vals', 'SQ_mat')
-    #for(i in 1:100) {
-    weights <- foreach::foreach(i = 1:(dim(beads)[1]), .packages = c("quadprog"), .export = environ) %dopar% {
-      #if(i %% 100 == 0)
-      #  cat(paste0("Finished sample: ",i,"\n"), file=out_file, append=TRUE)
+    weights <- foreach::foreach(i = 1:n_beads, .packages = c("quadprog"), .export = environ) %dopar% {
       assign("Q_mat",Q_mat, envir = globalenv()); assign("X_vals",X_vals, envir = globalenv())
       assign("K_val",K_val, envir = globalenv()); assign("SQ_mat",SQ_mat, envir = globalenv());
       decompose_full(data.matrix(cell_type_means[gene_list,]*nUMI[i]), nUMI[i], beads[i,], constrain = constrain, OLS = OLS, MIN_CHANGE = MIN.CHANGE)
@@ -194,7 +192,9 @@ decompose_batch <- function(nUMI, cell_type_means, beads, gene_list, constrain =
     parallel::stopCluster(cl)
   } else {
     weights <- list()
-    for(i in 1:(dim(beads)[1])) {
+    for(i in 1:n_beads) {
+      if(n_beads >= 100 && i %% 100 == 0)
+        message(paste0("decompose_batch: finished ", i, "/", n_beads))
       weights[[i]] <- decompose_full(data.matrix(cell_type_means[gene_list,]*nUMI[i]), nUMI[i], beads[i,], constrain = constrain, OLS = OLS, MIN_CHANGE = MIN.CHANGE)
     }
   }
